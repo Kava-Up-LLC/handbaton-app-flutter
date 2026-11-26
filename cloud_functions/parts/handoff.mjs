@@ -1,0 +1,92 @@
+// ---- handoff
+// In:  { device_id, business_id, action: "create" | "list" | "get", from_shift?, to_shift?, note?, incident?,
+//        items?: [text], filter?: "all" | "not_received", handoff_id? }
+// Out: create { ok, handoff, notified, failed } — pushes "New handoff from Ana" to everyone else (F3)
+//      list   { ok, handoffs, counts: { all, not_received }, for_me } — runs the lazy overdue check first
+//      get    { ok, handoff } — with its pending items
+
+const MAX_ITEMS = 10;
+
+const create = async (ctx, b, me) => {
+  const note = text(b.note, 1, 500);
+  const from = b.from_shift;
+  const to = b.to_shift;
+  const items = b.items == null ? [] : b.items;
+  if (!note || !SHIFTS.includes(from) || !SHIFTS.includes(to) || from === to) return fail('BAD_INPUT');
+  if (!Array.isArray(items) || items.length > MAX_ITEMS) return fail('BAD_INPUT');
+  const clean = items.map((t) => oneLine(t, 1, 80));
+  if (clean.some((t) => t === null)) return fail('BAD_INPUT');
+
+  const id = randomUUID();
+  await run(ctx,
+    `INSERT INTO handoffs (id, business_id, from_shift, to_shift, note, incident, author_device, author_name, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${NOW})`,
+    [id, b.business_id, from, to, note, b.incident === true ? 1 : 0, b.device_id, me.name]);
+  for (let i = 0; i < clean.length; i++) {
+    await run(ctx,
+      `INSERT INTO pending_items (id, business_id, handoff_id, text, position, created_at)
+       VALUES (?, ?, ?, ?, ?, ${NOW})`,
+      [randomUUID(), b.business_id, id, clean[i], i]);
+  }
+  const h = await readHandoff(ctx, b.business_id, id);
+  const { notified, failed } = await fanOut(ctx, 'new_handoff', h);
+  return { ok: true, handoff: handoffJson(h, b.device_id), notified, failed };
+};
+
+const list = async (ctx, b) => {
+  const filter = b.filter ?? 'all';
+  if (!['all', 'not_received'].includes(filter)) return fail('BAD_INPUT');
+  // Lazy overdue check (spec §4.2): schedule triggers may never fire, but some phone of the team is polling.
+  try {
+    await checkOverdue(ctx, b.business_id);
+  } catch (e) {
+    log(ctx, 'overdue check failed', String(e?.code ?? e?.message ?? e));
+  }
+  const minutes = alertMinutes(ctx);
+  const notReceived = `h.received_at IS NULL AND ${isLate('h.created_at')}`;
+  const rows50 = await q(ctx,
+    `SELECT ${HANDOFF_COLUMNS} FROM handoffs h WHERE h.business_id = ?
+     ${filter === 'not_received' ? `AND ${notReceived}` : ''}
+     ORDER BY h.created_at DESC LIMIT 50`,
+    filter === 'not_received' ? [minutes, b.business_id, minutes] : [minutes, b.business_id]);
+  const [counts] = await q(ctx,
+    `SELECT COUNT(*) AS all_n, COALESCE(SUM(CASE WHEN ${notReceived} THEN 1 ELSE 0 END), 0) AS nr
+     FROM handoffs h WHERE h.business_id = ?`,
+    [minutes, b.business_id]);
+  // For you: the newest handoff someone else wrote that nobody has received yet.
+  const [mine] = await q(ctx,
+    `SELECT ${HANDOFF_COLUMNS} FROM handoffs h
+     WHERE h.business_id = ? AND h.author_device <> ? AND h.received_at IS NULL
+     ORDER BY h.created_at DESC LIMIT 1`,
+    [minutes, b.business_id, b.device_id]);
+  return {
+    ok: true,
+    handoffs: rows50.map((h) => handoffJson(h, b.device_id)),
+    counts: { all: Number(counts?.all_n ?? 0), not_received: Number(counts?.nr ?? 0) },
+    for_me: mine ? handoffJson(mine, b.device_id) : null,
+  };
+};
+
+const get = async (ctx, b) => {
+  if (!validId(b.handoff_id)) return fail('BAD_INPUT');
+  const h = await readHandoff(ctx, b.business_id, b.handoff_id);
+  if (!h) return fail('NOT_FOUND');
+  const items = await q(ctx,
+    `SELECT ${ITEM_COLUMNS} FROM pending_items p JOIN handoffs h ON h.id = p.handoff_id
+     WHERE p.handoff_id = ? ORDER BY p.position`,
+    [b.handoff_id]);
+  return { ok: true, handoff: { ...handoffJson(h, b.device_id), items: items.map(itemJson) } };
+};
+
+export const handler = async (ctx) => {
+  const b = input(ctx);
+  if (!validId(b.device_id) || !validId(b.business_id)) return fail('BAD_INPUT');
+  const me = await memberOf(ctx, b.business_id, b.device_id);
+  if (!me) return fail('NOT_MEMBER');
+  switch (b.action) {
+    case 'create': return create(ctx, b, me);
+    case 'list': return list(ctx, b);
+    case 'get': return get(ctx, b);
+    default: return fail('BAD_INPUT');
+  }
+};

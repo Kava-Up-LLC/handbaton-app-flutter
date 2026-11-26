@@ -1,0 +1,51 @@
+// Test helper: a ctx like AppAmbit's, backed by a real in-memory SQLite with HandbatonDb's schema.
+// Rows come back positional with their column names, the way Cloud Code hands them over. Pushes are
+// recorded instead of sent; the relay is a fake `fetch` that runs the other app's `notify` (see the test).
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+
+const here = new URL('.', import.meta.url);
+export const SCHEMA = readFileSync(new URL('schema.sql', here), 'utf8');
+
+export const newDb = () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(SCHEMA);
+  return db;
+};
+
+const exec = (db, sql, params = []) => {
+  const st = db.prepare(sql);
+  if (/^\s*(select|with)/i.test(sql)) {
+    const out = st.all(...params);
+    const columns = out.length ? Object.keys(out[0]) : [];
+    return { columns, rows: out.map((r) => columns.map((c) => r[c])), rows_read: out.length, rows_written: 0 };
+  }
+  const info = st.run(...params);
+  return { columns: [], rows: [], rows_read: 0, rows_written: Number(info.changes) };
+};
+
+// One AppAmbit app (ios or android): its env, its secrets, the pushes it sent.
+export const fakeApp = ({ db, platform = 'ios', alertMinutes = 2, secret = 'relay-secret-test', pushFails = false } = {}) => {
+  const pushes = [];
+  const ctxFor = (body = {}, consumer = null) => ({
+    req: { body },
+    consumer,
+    env: { PLATFORM: platform, ALERT_MINUTES: String(alertMinutes) },
+    secrets: { RELAY_SECRET: secret, OTHER_APP_KEY: `key-of-the-${platform === 'ios' ? 'android' : 'ios'}-app` },
+    log: () => {},
+    appambit: {
+      // A real network hop: every query yields, so two calls in Promise.all interleave like two phones.
+      db: async (sql, params = []) => {
+        await new Promise((r) => setImmediate(r));
+        return { results: [exec(db, sql, params)] };
+      },
+      push: async (p) => {
+        await new Promise((r) => setImmediate(r));
+        if (pushFails) throw Object.assign(new Error('x'), { code: 'push_failed' });
+        pushes.push(p);
+        return { result: { queued: true } };
+      },
+    },
+  });
+  return { platform, pushes, ctxFor };
+};

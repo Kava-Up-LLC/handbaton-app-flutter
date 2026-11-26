@@ -10,18 +10,18 @@ The app is built with **one prompt** sent to a coding agent (Claude Code) with t
 
 | Step | Where | What it builds |
 |---|---|---|
-| 0 | By hand | The AppAmbit apps and their keys in `.env`, `google-services.json`, push credentials |
+| 0 | By hand (done) | The AppAmbit apps and their keys in `.env`, `google-services.json`, push credentials |
 | 1 | Agent + AppAmbit MCP + Flutter | Everything: backend, the app, push, tests, the real test on two phones |
 
 ---
 
-## 0. By hand
+## 0. By hand (done 2026-11-26)
 
 1. AppAmbit: **Handbaton - App - iOS** and **Handbaton - App - Android**. Both App Keys are in `.env` (git-ignored). ✅
 2. Firebase: Android app `com.kavaup.handbaton`; `android/app/google-services.json` is in place (git-ignored). ✅
-   Service account uploaded to **Handbaton - App - Android**. ☐
+   Service account uploaded to **Handbaton - App - Android**. ✅
 3. iOS push: APNs `.p8` (same team key as Grocelet/Rushagram) + Key ID + Team ID uploaded to **Handbaton - App - iOS**
-   (Sandbox & Production), bundle id `com.kavaup.handbaton`. ☐
+   (Sandbox & Production), bundle id `com.kavaup.handbaton`. ✅
 
 Record the terminal while the prompt is pasted (1 s still before, paste, Enter, 5 s after). It goes in the video.
 

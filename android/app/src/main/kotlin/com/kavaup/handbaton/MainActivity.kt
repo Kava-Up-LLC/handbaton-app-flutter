@@ -1,4 +1,4 @@
-package com.example.handbaton_app
+package com.kavaup.handbaton
 
 import io.flutter.embedding.android.FlutterActivity
 

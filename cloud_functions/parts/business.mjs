@@ -71,18 +71,19 @@ const join = async (ctx, b) => {
   return { ok: true, business_id: biz.id };
 };
 
+// Every phone calls this on start and every 30 s, so it is one batch: keep the push address current
+// (spec §4.1; a no-op for a non-member) and read me, the business and its members.
 const get = async (ctx, b) => {
-  const me = await memberOf(ctx, b.business_id, b.device_id);
+  const [, [me], [biz], members] = await qMany(ctx, [
+    [`UPDATE members SET consumer_id = COALESCE(?, consumer_id), platform = COALESCE(?, platform)
+      WHERE business_id = ? AND device_id = ?`,
+    [consumerId(ctx), PLATFORMS.includes(b.platform) ? b.platform : null, b.business_id, b.device_id]],
+    ['SELECT name, role FROM members WHERE business_id = ? AND device_id = ?', [b.business_id, b.device_id]],
+    ['SELECT id, name, code FROM businesses WHERE id = ?', [b.business_id]],
+    ['SELECT name, role FROM members WHERE business_id = ? ORDER BY joined_at, name', [b.business_id]],
+  ]);
   if (!me) return fail('NOT_MEMBER');
-  // Keep the push address current on every app start (spec §4.1).
-  await run(ctx,
-    `UPDATE members SET consumer_id = COALESCE(?, consumer_id), platform = ?
-     WHERE business_id = ? AND device_id = ?`,
-    [consumerId(ctx), platformOf(ctx, b.platform ?? me.platform), b.business_id, b.device_id]);
-  const [biz] = await q(ctx, 'SELECT id, name, code FROM businesses WHERE id = ?', [b.business_id]);
   if (!biz) return fail('NOT_FOUND');
-  const members = await q(ctx,
-    'SELECT name, role FROM members WHERE business_id = ? ORDER BY joined_at, name', [b.business_id]);
   return {
     ok: true,
     business: { id: biz.id, name: biz.name, code: biz.code },
@@ -98,7 +99,7 @@ export const handler = async (ctx) => {
     case 'create': return create(ctx, b);
     case 'peek': return peek(ctx, b);
     case 'join': return join(ctx, b);
-    case 'get': return get(ctx, b);
+    case 'get': return validId(b.business_id) ? get(ctx, b) : fail('BAD_INPUT');
     default: return fail('BAD_INPUT');
   }
 };

@@ -1,3 +1,5 @@
+import 'package:uuid/uuid.dart';
+
 import '../../core/shift.dart';
 
 /// The handoff being written (pure Dart, spec §2 rule 5): From ≠ To, a note of 1–500 characters,
@@ -9,11 +11,17 @@ class HandoffDraft {
     this.note = '',
     List<String>? items,
     this.incident = false,
-  }) : items = items ?? [];
+    String? id,
+  }) : items = items ?? [],
+       id = id ?? const Uuid().v4();
 
   static const maxNote = 500;
   static const maxItems = 10;
   static const maxItem = 80;
+
+  /// Made on the phone once per draft and sent with every Send: if a Send timed out after the cloud saved
+  /// it, sending again returns that same handoff instead of a second one.
+  final String id;
 
   Shift from;
   Shift to;

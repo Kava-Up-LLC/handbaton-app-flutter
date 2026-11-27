@@ -191,6 +191,52 @@ test('a relay that fails still saves the handoff and reports the failed pushes',
   assert.deepEqual({ notified: h.notified, failed: h.failed }, { notified: 1, failed: 2 });
 });
 
+test('sending again with the same handoff_id (the phone timed out) saves it once and pushes once', async () => {
+  const { bid } = await setup();
+  const id = '7f1c2a9e-0000-4000-8000-000000000001';
+  const first = await write(ANA, bid, { handoff_id: id, items: ['Call the freezer tech back'] });
+  assert.equal(first.ok, true);
+  assert.equal(first.handoff.id, id);
+  const again = await write(ANA, bid, { handoff_id: id, items: ['Call the freezer tech back'] });
+  assert.equal(again.ok, true);
+  assert.equal(again.handoff.id, id);
+  assert.deepEqual({ notified: again.notified, failed: again.failed }, { notified: 0, failed: 0 });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM handoffs').get().n, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM pending_items').get().n, 1);
+  assert.equal(ios.pushes.length + android.pushes.length, 3);
+  // Someone else (or another business) can't reuse that id.
+  assert.equal((await write(LUIS, bid, { handoff_id: id })).error, 'BAD_INPUT');
+});
+
+test('Received again by the same phone (its first answer got lost) is still ok, not "already received"', async () => {
+  const { bid } = await setup();
+  const h = await write(ANA, bid);
+  const first = await call(receive, MARTA, { business_id: bid, handoff_id: h.handoff.id });
+  assert.equal(first.ok, true);
+  const again = await call(receive, MARTA, { business_id: bid, handoff_id: h.handoff.id });
+  assert.equal(again.ok, true);
+  assert.equal(again.handoff.received_by_me, true);
+  assert.equal(again.handoff.received_at, first.handoff.received_at);
+  const luis = await call(receive, LUIS, { business_id: bid, handoff_id: h.handoff.id });
+  assert.equal(luis.error, 'ALREADY_RECEIVED');
+  assert.equal(luis.received_by_name, 'Marta');
+});
+
+test('a push or relay that never answers: the handoff still comes back in time, counted as failed', async () => {
+  ios = fakeApp({ db, platform: 'ios', pushHangs: true });
+  apps.ios = ios;
+  const { bid } = await setup();
+  globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'TimeoutError' })));
+  });
+  const started = Date.now();
+  const h = await write(ANA, bid);
+  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+  assert.equal(h.ok, true);
+  assert.deepEqual({ notified: h.notified, failed: h.failed }, { notified: 0, failed: 3 });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM handoffs').get().n, 1);
+});
+
 test('the author cannot receive their own handoff', async () => {
   const { bid } = await setup();
   const h = await write(ANA, bid);

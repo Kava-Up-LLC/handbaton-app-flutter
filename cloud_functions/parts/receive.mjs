@@ -16,7 +16,8 @@ export const handler = async (ctx) => {
 
   const h = await readHandoff(ctx, b.business_id, b.handoff_id);
   if (!h) return fail('NOT_FOUND');
-  if (claimed === 1) return { ok: true, handoff: handoffJson(h, b.device_id) };
+  // This phone already has it (a retry after its first answer got lost): same answer as the first time.
+  if (claimed > 0 || h.received_by === b.device_id) return { ok: true, handoff: handoffJson(h, b.device_id) };
   if (h.author_device === b.device_id) return fail('OWN_HANDOFF');
   return fail('ALREADY_RECEIVED', { received_by_name: h.received_by_name, received_at: iso(h.received_at) });
 };

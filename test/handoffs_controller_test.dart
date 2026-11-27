@@ -146,6 +146,21 @@ void main() {
       });
     });
 
+    test('a Send that timed out after the cloud saved it: Send again keeps one handoff', () async {
+      cloud = FakeCloud()..timeOutAfterSave = true;
+      final s = fakeServices(cloud);
+      final w = WriteController(repository: s.handoffs, store: s.store, analytics: s.analytics)
+        ..setNote('Freezer 2 alarm went off at 3:10.');
+      expect(await w.send(), isNull);
+      expect(w.failure!.kind, FailureKind.noConnection);
+      expect(cloud.handoffs.length, 1); // saved anyway
+      cloud.timeOutAfterSave = false;
+      final h = await w.send();
+      expect(h!.id, w.draft.id);
+      expect(cloud.handoffs.length, 1);
+      expect(cloud.calls.where((c) => c == 'handoff:create').length, 2);
+    });
+
     test("can't send with an empty note or From = To", () async {
       cloud = FakeCloud();
       final s = fakeServices(cloud);

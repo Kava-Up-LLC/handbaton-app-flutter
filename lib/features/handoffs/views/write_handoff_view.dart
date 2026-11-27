@@ -221,7 +221,7 @@ class _PendingCard extends StatelessWidget {
 }
 
 /// White row: red tinted circle with the warning icon, "Incident" + "Something important happened",
-/// the switch (on = `alert`).
+/// the switch (on = `alert`). Tapping anywhere on the row flips it, not only the switch.
 class _IncidentSwitch extends StatelessWidget {
   const _IncidentSwitch({required this.value, required this.onChanged});
 
@@ -230,33 +230,37 @@ class _IncidentSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: AppColors.shadow,
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: const BoxDecoration(color: AppColors.alertTint, shape: BoxShape.circle),
-            child: const Icon(Icons.warning_amber_rounded, color: AppColors.alert, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Incident', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
-                Text('Something important happened', style: AppText.small.copyWith(fontSize: 14)),
-              ],
+    return GestureDetector(
+      onTap: () => onChanged(!value),
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: AppColors.shadow,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: const BoxDecoration(color: AppColors.alertTint, shape: BoxShape.circle),
+              child: const Icon(Icons.warning_amber_rounded, color: AppColors.alert, size: 20),
             ),
-          ),
-          Switch(key: const Key('incident_switch'), value: value, onChanged: onChanged),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Incident', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
+                  Text('Something important happened', style: AppText.small.copyWith(fontSize: 14)),
+                ],
+              ),
+            ),
+            Switch(key: const Key('incident_switch'), value: value, onChanged: onChanged),
+          ],
+        ),
       ),
     );
   }

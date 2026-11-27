@@ -12,6 +12,12 @@ void main() {
     expect(d.isValid, isTrue);
   });
 
+  test('each draft has its own id, the same for every Send of it', () {
+    final d = HandoffDraft();
+    expect(d.id, matches(RegExp(r'^[A-Za-z0-9-]{8,64}$')));
+    expect(d.id, isNot(HandoffDraft().id));
+  });
+
   test('the note is 1–500 characters, trimmed', () {
     final d = HandoffDraft(note: '   ');
     expect(d.noteOk, isFalse);

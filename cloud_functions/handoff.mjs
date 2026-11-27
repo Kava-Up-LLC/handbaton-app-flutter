@@ -15,6 +15,8 @@ const rows = (res) => {
     Array.isArray(row) ? Object.fromEntries(r.columns.map((c, i) => [c, row[i]])) : row,
   );
 };
+// rows_written also counts index entries (a one-row UPDATE of an indexed column reports 2), so a conditional
+// UPDATE by id "won" when it is > 0, never "=== 1".
 const written = (res) => Number(res?.results?.[0]?.rows_written ?? 0);
 const input = (ctx) => ctx.req?.body ?? ctx.req ?? ctx.event ?? {};
 const q = async (ctx, sql, params = []) => rows(await ctx.appambit.db(sql, params));
@@ -150,12 +152,25 @@ const recipients = async (ctx, kind, h, platform) => {
   return q(ctx, sql, params);
 };
 
-// Each AppAmbit push takes ~8–10 s, so all of them run at the same time.
+// How long one push may take before it counts as failed. A push is usually queued in < 1 s, but the first
+// one after a cold start once never answered (2026-11-27) and the phone gave up at 40 s with the handoff
+// already saved. The relay gets a little longer, since the other app's notify waits for its own pushes.
+const pushWait = (ctx) => Number(ctx.env?.PUSH_WAIT_MS) || 10000;
+const within = (ms, promise) => {
+  let timer;
+  const late = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error('timed out'), { code: 'timeout' })), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
+
+// All the pushes run at the same time.
 const pushEach = async (ctx, list, message, data) => {
   const sent = await Promise.all(list.map(async ({ consumer_id: consumerId }) => {
     try {
       const n = Number(consumerId);
-      await ctx.appambit.push({ ...message, data, consumer_id: Number.isFinite(n) ? n : consumerId });
+      await within(pushWait(ctx),
+        ctx.appambit.push({ ...message, data, consumer_id: Number.isFinite(n) ? n : consumerId }));
       return true;
     } catch (e) {
       log(ctx, 'push failed', String(e?.code ?? e?.message ?? e));
@@ -166,9 +181,10 @@ const pushEach = async (ctx, list, message, data) => {
   return { notified, failed: sent.length - notified };
 };
 
-const postJson = async (url, body, token) => {
+const postJson = async (url, body, token, ms) => {
   const res = await fetch(url, {
     method: 'POST',
+    signal: AbortSignal.timeout(ms),
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -189,9 +205,10 @@ const relay = async (ctx, kind, h) => {
   const consumer = await postJson(`${API}/consumer`, {
     app_key: appKey, app_version: '1.0.0', device_id: RELAY_DEVICE, user_id: RELAY_DEVICE,
     device_model: 'Cloud Code relay', os: 'relay', country: 'US', language: 'en',
-  });
+  }, null, pushWait(ctx));
   const res = await postJson(`${API}/fn/notify`,
-    { business_id: h.business_id, kind, handoff_id: h.id, relay_secret: secret }, consumer.token);
+    { business_id: h.business_id, kind, handoff_id: h.id, relay_secret: secret }, consumer.token,
+    Math.round(pushWait(ctx) * 1.2));
   if (res?.ok !== true) throw Object.assign(new Error('relay refused'), { code: String(res?.error ?? 'relay_refused') });
   return { notified: Number(res.notified ?? 0), failed: Number(res.failed ?? 0) };
 };
@@ -241,7 +258,7 @@ const checkOverdue = async (ctx, businessId = null) => {
     const claimed = await run(ctx,
       `UPDATE handoffs SET alert_sent_at = ${NOW} WHERE id = ? AND alert_sent_at IS NULL AND received_at IS NULL`,
       [id]);
-    if (claimed !== 1) continue; // another check (or a Received) got there first
+    if (claimed === 0) continue; // another check (or a Received) got there first
     alerted++;
     const h = await readHandoff(ctx, bid, id);
     if (h) await fanOut(ctx, 'overdue', h);
@@ -252,7 +269,9 @@ const checkOverdue = async (ctx, businessId = null) => {
 // ---- handoff
 // In:  { device_id, business_id, action: "create" | "list" | "get", from_shift?, to_shift?, note?, incident?,
 //        items?: [text], filter?: "all" | "not_received", handoff_id? }
-// Out: create { ok, handoff, notified, failed } — pushes "New handoff from Ana" to everyone else (F3)
+// Out: create { ok, handoff, notified, failed } — pushes "New handoff from Ana" to everyone else (F3).
+//        The phone sends its own handoff_id, so a Send repeated after a timeout returns the saved handoff
+//        (no second row, no second push).
 //      list   { ok, handoffs, counts: { all, not_received }, for_me } — runs the lazy overdue check first
 //      get    { ok, handoff } — with its pending items
 
@@ -268,11 +287,17 @@ const create = async (ctx, b, me) => {
   const clean = items.map((t) => oneLine(t, 1, 80));
   if (clean.some((t) => t === null)) return fail('BAD_INPUT');
 
-  const id = randomUUID();
-  await run(ctx,
+  if (b.handoff_id != null && !validId(b.handoff_id)) return fail('BAD_INPUT');
+  const id = b.handoff_id ?? randomUUID();
+  const inserted = await q(ctx,
     `INSERT INTO handoffs (id, business_id, from_shift, to_shift, note, incident, author_device, author_name, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${NOW})`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${NOW}) ON CONFLICT(id) DO NOTHING RETURNING id`,
     [id, b.business_id, from, to, note, b.incident === true ? 1 : 0, b.device_id, me.name]);
+  if (inserted.length === 0) {
+    const saved = await readHandoff(ctx, b.business_id, id);
+    if (!saved || saved.author_device !== b.device_id) return fail('BAD_INPUT');
+    return { ok: true, handoff: handoffJson(saved, b.device_id), notified: 0, failed: 0 };
+  }
   for (let i = 0; i < clean.length; i++) {
     await run(ctx,
       `INSERT INTO pending_items (id, business_id, handoff_id, text, position, created_at)

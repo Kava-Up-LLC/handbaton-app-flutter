@@ -1,7 +1,9 @@
 // ---- handoff
 // In:  { device_id, business_id, action: "create" | "list" | "get", from_shift?, to_shift?, note?, incident?,
 //        items?: [text], filter?: "all" | "not_received", handoff_id? }
-// Out: create { ok, handoff, notified, failed } — pushes "New handoff from Ana" to everyone else (F3)
+// Out: create { ok, handoff, notified, failed } — pushes "New handoff from Ana" to everyone else (F3).
+//        The phone sends its own handoff_id, so a Send repeated after a timeout returns the saved handoff
+//        (no second row, no second push).
 //      list   { ok, handoffs, counts: { all, not_received }, for_me } — runs the lazy overdue check first
 //      get    { ok, handoff } — with its pending items
 
@@ -17,11 +19,17 @@ const create = async (ctx, b, me) => {
   const clean = items.map((t) => oneLine(t, 1, 80));
   if (clean.some((t) => t === null)) return fail('BAD_INPUT');
 
-  const id = randomUUID();
-  await run(ctx,
+  if (b.handoff_id != null && !validId(b.handoff_id)) return fail('BAD_INPUT');
+  const id = b.handoff_id ?? randomUUID();
+  const inserted = await q(ctx,
     `INSERT INTO handoffs (id, business_id, from_shift, to_shift, note, incident, author_device, author_name, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${NOW})`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${NOW}) ON CONFLICT(id) DO NOTHING RETURNING id`,
     [id, b.business_id, from, to, note, b.incident === true ? 1 : 0, b.device_id, me.name]);
+  if (inserted.length === 0) {
+    const saved = await readHandoff(ctx, b.business_id, id);
+    if (!saved || saved.author_device !== b.device_id) return fail('BAD_INPUT');
+    return { ok: true, handoff: handoffJson(saved, b.device_id), notified: 0, failed: 0 };
+  }
   for (let i = 0; i < clean.length; i++) {
     await run(ctx,
       `INSERT INTO pending_items (id, business_id, handoff_id, text, position, created_at)

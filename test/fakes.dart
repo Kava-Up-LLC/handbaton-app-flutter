@@ -17,6 +17,9 @@ class FakeCloud implements CloudService {
   final String myName;
   final String myRole;
   bool offline = false;
+
+  /// The cloud saves the handoff but the phone never hears back (the 40 s timeout).
+  bool timeOutAfterSave = false;
   final calls = <String>[];
   final handoffs = <Map<String, dynamic>>[];
   final items = <Map<String, dynamic>>[];
@@ -30,6 +33,7 @@ class FakeCloud implements CloudService {
 
   /// A handoff written by someone else (or by me with [byMe]).
   Map<String, dynamic> addHandoff({
+    String? id,
     String author = 'Ana',
     bool byMe = false,
     String from = 'night',
@@ -42,7 +46,7 @@ class FakeCloud implements CloudService {
     DateTime? createdAt,
     List<String> pending = const [],
   }) {
-    final id = 'handoff-${handoffs.length + 1}'.padRight(12, '0');
+    id ??= 'handoff-${handoffs.length + 1}'.padRight(12, '0');
     final h = <String, dynamic>{
       'id': id,
       'from_shift': from,
@@ -113,7 +117,10 @@ class FakeCloud implements CloudService {
       case 'handoff':
         switch (body['action']) {
           case 'create':
+            final saved = handoffs.where((h) => h['id'] == body['handoff_id']).firstOrNull;
+            if (saved != null) return {'ok': true, 'handoff': _withItems(saved), 'notified': 0, 'failed': 0};
             final h = addHandoff(
+              id: body['handoff_id'] as String?,
               byMe: true,
               from: body['from_shift'] as String,
               to: body['to_shift'] as String,
@@ -122,6 +129,7 @@ class FakeCloud implements CloudService {
               minutes: 0,
               pending: List<String>.from(body['items'] as List),
             );
+            if (timeOutAfterSave) throw const AppFailure(FailureKind.noConnection);
             return {'ok': true, 'handoff': _withItems(h), 'notified': members.length, 'failed': 0};
           case 'list':
             final notReceived = body['filter'] == 'not_received';

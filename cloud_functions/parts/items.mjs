@@ -34,7 +34,7 @@ const close = async (ctx, b, me) => {
     [me.name, b.item_id, b.business_id]);
   const item = await readItem(ctx, b.business_id, b.item_id);
   if (!item) return fail('NOT_FOUND');
-  if (closed !== 1) return fail('ALREADY_CLOSED', { item: itemJson(item) });
+  if (closed === 0) return fail('ALREADY_CLOSED', { item: itemJson(item) });
   return { ok: true, item: itemJson(item) };
 };
 

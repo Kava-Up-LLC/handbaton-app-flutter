@@ -157,6 +157,20 @@ void main() {
     expect(analytics.events.map((e) => e.$1), contains(Events.handoffSent));
   });
 
+  testWidgets('Incident: tapping the row text turns it on, like tapping the switch', (tester) async {
+    await pumpApp(tester, FakeCloud());
+    await tester.tap(find.byKey(const Key('tab_write_handoff')));
+    await tester.pumpAndSettle();
+    Switch incident() => tester.widget<Switch>(find.byKey(const Key('incident_switch')));
+    expect(incident().value, isFalse);
+    await tester.tap(find.text('Something important happened'));
+    await tester.pump();
+    expect(incident().value, isTrue);
+    await tester.tap(find.text('Incident'));
+    await tester.pump();
+    expect(incident().value, isFalse);
+  });
+
   testWidgets('Manager: All · n / Not received · n, the red card with "nobody confirmed in 37 min"', (tester) async {
     final cloud = FakeCloud(myName: 'Marta', myRole: 'manager');
     cloud.addHandoff(author: 'Luis', from: 'afternoon', to: 'night', receivedBy: 'Ana');

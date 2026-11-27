@@ -48,6 +48,7 @@ class HandoffsRepository {
     final r = await cloud.call('handoff', {
       ..._base,
       'action': 'create',
+      'handoff_id': d.id,
       'from_shift': d.from.key,
       'to_shift': d.to.key,
       'note': d.cleanNote,

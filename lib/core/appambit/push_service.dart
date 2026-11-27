@@ -9,10 +9,16 @@ abstract interface class PushService {
 }
 
 class AppAmbitPushService implements PushService {
-  const AppAmbitPushService();
+  AppAmbitPushService();
+
+  void Function(Map<String, String> data)? _handler;
+  Map<String, String>? _launchedFrom;
 
   @override
   Future<void> start() async {
+    // The native start replays the tap that launched the app right away, and the plugin drops it unless a
+    // Dart listener is already set. So listen first and keep that tap until the app asks for it (onOpened).
+    PushNotificationsSdk.setOpenedListener((p) => _deliver(p.data ?? const {}));
     try {
       await PushNotificationsSdk.start();
       // Android boots push with delivery off; turn it on whenever permission is granted (safe to repeat).
@@ -21,6 +27,15 @@ class AppAmbitPushService implements PushService {
       }
     } catch (_) {
       // No push credentials on this build: handoffs still work, the lists refresh every 5 seconds.
+    }
+  }
+
+  void _deliver(Map<String, String> data) {
+    final handler = _handler;
+    if (handler == null) {
+      _launchedFrom = data;
+    } else {
+      handler(data);
     }
   }
 
@@ -36,9 +51,12 @@ class AppAmbitPushService implements PushService {
     }
   }
 
-  /// Also fires once the app is ready when it was launched by tapping a notification.
+  /// Also gets, right away, the tap that launched the app.
   @override
   void onOpened(void Function(Map<String, String> data) handler) {
-    PushNotificationsSdk.setOpenedListener((p) => handler(p.data ?? const {}));
+    _handler = handler;
+    final launchedFrom = _launchedFrom;
+    _launchedFrom = null;
+    if (launchedFrom != null) handler(launchedFrom);
   }
 }

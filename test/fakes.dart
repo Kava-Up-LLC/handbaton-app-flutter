@@ -212,6 +212,10 @@ class FakeDiagnostics implements Diagnostics {
 }
 
 class FakePush implements PushService {
+  FakePush({this.launchedFrom});
+
+  /// The notification that launched the app: like the plugin, handed over as soon as the listener is set.
+  final Map<String, String>? launchedFrom;
   int asked = 0;
   void Function(Map<String, String>)? opened;
 
@@ -225,7 +229,10 @@ class FakePush implements PushService {
   }
 
   @override
-  void onOpened(void Function(Map<String, String> data) handler) => opened = handler;
+  void onOpened(void Function(Map<String, String> data) handler) {
+    opened = handler;
+    if (launchedFrom != null) handler(launchedFrom!);
+  }
 }
 
 AppServices fakeServices(

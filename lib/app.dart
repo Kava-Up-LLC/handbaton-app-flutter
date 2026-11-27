@@ -35,8 +35,14 @@ class _AppState extends State<App> {
   void _openFromPush(Map<String, String> data) {
     final id = data['id'];
     if (data['open'] != 'handoff' || id == null || !widget.services.session.hasBusiness) return;
+    final navigator = _navigator.currentState;
+    if (navigator == null) {
+      // A tap that launched the app arrives here from initState, before the navigator exists.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openFromPush(data));
+      return;
+    }
     widget.services.analytics.track(Events.pushOpened, {'kind': data['kind'] ?? 'new_handoff'});
-    _navigator.currentState?.push(
+    navigator.push(
       MaterialPageRoute<void>(
         builder: (_) => HandoffDetailView(services: widget.services, handoffId: id),
       ),

@@ -266,6 +266,16 @@ void main() {
     expect(analytics.events.last.$2, {'kind': 'new_handoff'});
   });
 
+  testWidgets('A notification tap that launched the app opens that handoff too', (tester) async {
+    final cloud = FakeCloud();
+    final h = cloud.addHandoff(note: 'Milk delivery came short.');
+    final push = FakePush(launchedFrom: {'open': 'handoff', 'id': h['id'] as String, 'kind': 'overdue'});
+    await pumpApp(tester, cloud, push: push);
+    await tester.pumpAndSettle();
+    expect(find.text('Handoff'), findsOneWidget);
+    expect(find.text('Milk delivery came short.'), findsOneWidget);
+  });
+
   testWidgets('Long-press the business name: test crash', (tester) async {
     final cloud = FakeCloud();
     final diagnostics = FakeDiagnostics();

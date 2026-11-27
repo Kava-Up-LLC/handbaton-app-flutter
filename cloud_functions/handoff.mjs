@@ -358,26 +358,31 @@ const list = async (ctx, b) => {
   };
 };
 
+// Also one batch: membership, the handoff and its items (opened from a notification while others poll).
 const get = async (ctx, b) => {
   if (!validId(b.handoff_id)) return fail('BAD_INPUT');
-  const h = await readHandoff(ctx, b.business_id, b.handoff_id);
+  const [member, [h], items] = await qMany(ctx, [
+    ['SELECT 1 AS yes FROM members WHERE business_id = ? AND device_id = ?', [b.business_id, b.device_id]],
+    [`SELECT ${HANDOFF_COLUMNS} FROM handoffs h WHERE h.id = ? AND h.business_id = ?`,
+      [alertMinutes(ctx), b.handoff_id, b.business_id]],
+    [`SELECT ${ITEM_COLUMNS} FROM pending_items p JOIN handoffs h ON h.id = p.handoff_id
+      WHERE p.handoff_id = ? AND p.business_id = ? ORDER BY p.position`, [b.handoff_id, b.business_id]],
+  ]);
+  if (member.length === 0) return fail('NOT_MEMBER');
   if (!h) return fail('NOT_FOUND');
-  const items = await q(ctx,
-    `SELECT ${ITEM_COLUMNS} FROM pending_items p JOIN handoffs h ON h.id = p.handoff_id
-     WHERE p.handoff_id = ? ORDER BY p.position`,
-    [b.handoff_id]);
   return { ok: true, handoff: { ...handoffJson(h, b.device_id), items: items.map(itemJson) } };
 };
 
 export const handler = async (ctx) => {
   const b = input(ctx);
   if (!validId(b.device_id) || !validId(b.business_id)) return fail('BAD_INPUT');
-  if (b.action === 'list') return list(ctx, b); // checks membership inside its one batch
+  // list and get check membership inside their one batch.
+  if (b.action === 'list') return list(ctx, b);
+  if (b.action === 'get') return get(ctx, b);
   const me = await memberOf(ctx, b.business_id, b.device_id);
   if (!me) return fail('NOT_MEMBER');
   switch (b.action) {
     case 'create': return create(ctx, b, me);
-    case 'get': return get(ctx, b);
     default: return fail('BAD_INPUT');
   }
 };

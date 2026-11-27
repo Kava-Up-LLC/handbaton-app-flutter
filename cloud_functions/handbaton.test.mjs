@@ -336,6 +336,17 @@ test('lazy check: a handoff list sends the overdue alert when the schedule never
   assert.equal(ios.pushes.length + android.pushes.length, 2);
 });
 
+test('list: one database round trip when nothing is due (AppAmbit hangs overlapping database work)', async () => {
+  const { bid } = await setup();
+  await write(ANA, bid);
+  ios.trips.n = 0;
+  const l = await call(handoff, PAULA, { action: 'list', business_id: bid });
+  assert.equal(l.ok, true);
+  assert.equal(l.handoffs.length, 1);
+  assert.equal(ios.trips.n, 1);
+  assert.equal((await call(handoff, STRANGER, { action: 'list', business_id: bid })).error, 'NOT_MEMBER');
+});
+
 test('list: newest first, counts, the manager filter and the "for me" card', async () => {
   const { bid } = await setup();
   const first = await write(LUIS, bid, { from_shift: 'afternoon', to_shift: 'night' });

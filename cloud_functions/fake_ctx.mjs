@@ -32,6 +32,7 @@ const exec = (db, sql, params = []) => {
 // One AppAmbit app (ios or android): its env, its secrets, the pushes it sent.
 export const fakeApp = ({ db, platform = 'ios', alertMinutes = 2, secret = 'relay-secret-test', pushFails = false, pushHangs = false } = {}) => {
   const pushes = [];
+  const trips = { n: 0 }; // database round trips (db or batch calls)
   const ctxFor = (body = {}, consumer = null) => ({
     req: { body },
     consumer,
@@ -41,8 +42,15 @@ export const fakeApp = ({ db, platform = 'ios', alertMinutes = 2, secret = 'rela
     appambit: {
       // A real network hop: every query yields, so two calls in Promise.all interleave like two phones.
       db: async (sql, params = []) => {
+        trips.n++;
         await new Promise((r) => setImmediate(r));
         return { results: [exec(db, sql, params)] };
+      },
+      // Like AppAmbit's batch(statements, transaction): one round trip, one result per statement.
+      batch: async (statements) => {
+        trips.n++;
+        await new Promise((r) => setImmediate(r));
+        return { results: statements.map((s) => exec(db, s.sql, s.params ?? [])) };
       },
       push: async (p) => {
         await new Promise((r) => setImmediate(r));
@@ -53,5 +61,5 @@ export const fakeApp = ({ db, platform = 'ios', alertMinutes = 2, secret = 'rela
       },
     },
   });
-  return { platform, pushes, ctxFor };
+  return { platform, pushes, trips, ctxFor };
 };

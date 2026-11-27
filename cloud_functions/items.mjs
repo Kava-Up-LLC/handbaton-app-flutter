@@ -21,6 +21,12 @@ const written = (res) => Number(res?.results?.[0]?.rows_written ?? 0);
 const input = (ctx) => ctx.req?.body ?? ctx.req ?? ctx.event ?? {};
 const q = async (ctx, sql, params = []) => rows(await ctx.appambit.db(sql, params));
 const run = async (ctx, sql, params = []) => written(await ctx.appambit.db(sql, params));
+// Several reads in ONE round trip ([[sql, params], ...] -> [rows, rows, ...]). AppAmbit hangs calls whose database
+// work overlaps another call's (cloud_functions/README.md), so a call should spend as little time there as it can.
+const qMany = async (ctx, statements) => {
+  const res = await ctx.appambit.batch(statements.map(([sql, params]) => ({ sql, params })), false);
+  return (res?.results ?? []).map((r) => rows({ results: [r] }));
+};
 // The database clock, never the phone. Milliseconds keep two handoffs in the same second in order.
 const NOW = "strftime('%Y-%m-%d %H:%M:%f','now')";
 const iso = (t) => (t ? `${String(t).replace(' ', 'T')}Z` : null);
@@ -242,9 +248,8 @@ const fanOut = async (ctx, kind, h) => {
 
 // For each handoff past ALERT_MINUTES with no Received and no alert yet: claim it with ONE conditional
 // UPDATE (so two checks at once never alert twice), then push every manager. Answers how many it alerted.
-const checkOverdue = async (ctx, businessId = null) => {
-  const minutes = alertMinutes(ctx);
-  const params = [minutes];
+const overdueQuery = (ctx, businessId = null) => {
+  const params = [alertMinutes(ctx)];
   let sql = `SELECT id, business_id FROM handoffs
              WHERE received_at IS NULL AND alert_sent_at IS NULL
                AND ${isLate('created_at')}`;
@@ -252,7 +257,13 @@ const checkOverdue = async (ctx, businessId = null) => {
     sql += ' AND business_id = ?';
     params.push(businessId);
   }
-  const due = await q(ctx, sql, params);
+  return [sql, params];
+};
+
+const checkOverdue = async (ctx, businessId = null) => alertDue(ctx, await q(ctx, ...overdueQuery(ctx, businessId)));
+
+// Claims and alerts the handoffs [checkOverdue] found due. Answers how many it alerted.
+const alertDue = async (ctx, due) => {
   let alerted = 0;
   for (const { id, business_id: bid } of due) {
     const claimed = await run(ctx,

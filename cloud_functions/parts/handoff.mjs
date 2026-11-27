@@ -41,32 +41,36 @@ const create = async (ctx, b, me) => {
   return { ok: true, handoff: handoffJson(h, b.device_id), notified, failed };
 };
 
+// Every phone calls this every 5 s, so all its reads go in ONE batch: membership, the lazy overdue check
+// (spec §4.2: schedule triggers may never fire, but some phone of the team is polling), the list, the counts
+// and "for you". Only a due alert (rare) needs more round trips.
 const list = async (ctx, b) => {
   const filter = b.filter ?? 'all';
   if (!['all', 'not_received'].includes(filter)) return fail('BAD_INPUT');
-  // Lazy overdue check (spec §4.2): schedule triggers may never fire, but some phone of the team is polling.
-  try {
-    await checkOverdue(ctx, b.business_id);
-  } catch (e) {
-    log(ctx, 'overdue check failed', String(e?.code ?? e?.message ?? e));
-  }
   const minutes = alertMinutes(ctx);
   const notReceived = `h.received_at IS NULL AND ${isLate('h.created_at')}`;
-  const rows50 = await q(ctx,
-    `SELECT ${HANDOFF_COLUMNS} FROM handoffs h WHERE h.business_id = ?
-     ${filter === 'not_received' ? `AND ${notReceived}` : ''}
-     ORDER BY h.created_at DESC LIMIT 50`,
-    filter === 'not_received' ? [minutes, b.business_id, minutes] : [minutes, b.business_id]);
-  const [counts] = await q(ctx,
-    `SELECT COUNT(*) AS all_n, COALESCE(SUM(CASE WHEN ${notReceived} THEN 1 ELSE 0 END), 0) AS nr
-     FROM handoffs h WHERE h.business_id = ?`,
-    [minutes, b.business_id]);
-  // For you: the newest handoff someone else wrote that nobody has received yet.
-  const [mine] = await q(ctx,
-    `SELECT ${HANDOFF_COLUMNS} FROM handoffs h
-     WHERE h.business_id = ? AND h.author_device <> ? AND h.received_at IS NULL
-     ORDER BY h.created_at DESC LIMIT 1`,
-    [minutes, b.business_id, b.device_id]);
+  const [member, due, rows50, [counts], [mine]] = await qMany(ctx, [
+    ['SELECT 1 AS yes FROM members WHERE business_id = ? AND device_id = ?', [b.business_id, b.device_id]],
+    overdueQuery(ctx, b.business_id),
+    [`SELECT ${HANDOFF_COLUMNS} FROM handoffs h WHERE h.business_id = ?
+      ${filter === 'not_received' ? `AND ${notReceived}` : ''}
+      ORDER BY h.created_at DESC LIMIT 50`,
+    filter === 'not_received' ? [minutes, b.business_id, minutes] : [minutes, b.business_id]],
+    [`SELECT COUNT(*) AS all_n, COALESCE(SUM(CASE WHEN ${notReceived} THEN 1 ELSE 0 END), 0) AS nr
+      FROM handoffs h WHERE h.business_id = ?`, [minutes, b.business_id]],
+    // For you: the newest handoff someone else wrote that nobody has received yet.
+    [`SELECT ${HANDOFF_COLUMNS} FROM handoffs h
+      WHERE h.business_id = ? AND h.author_device <> ? AND h.received_at IS NULL
+      ORDER BY h.created_at DESC LIMIT 1`, [minutes, b.business_id, b.device_id]],
+  ]);
+  if (member.length === 0) return fail('NOT_MEMBER');
+  if (due.length > 0) {
+    try {
+      await alertDue(ctx, due);
+    } catch (e) {
+      log(ctx, 'overdue check failed', String(e?.code ?? e?.message ?? e));
+    }
+  }
   return {
     ok: true,
     handoffs: rows50.map((h) => handoffJson(h, b.device_id)),
@@ -89,11 +93,11 @@ const get = async (ctx, b) => {
 export const handler = async (ctx) => {
   const b = input(ctx);
   if (!validId(b.device_id) || !validId(b.business_id)) return fail('BAD_INPUT');
+  if (b.action === 'list') return list(ctx, b); // checks membership inside its one batch
   const me = await memberOf(ctx, b.business_id, b.device_id);
   if (!me) return fail('NOT_MEMBER');
   switch (b.action) {
     case 'create': return create(ctx, b, me);
-    case 'list': return list(ctx, b);
     case 'get': return get(ctx, b);
     default: return fail('BAD_INPUT');
   }

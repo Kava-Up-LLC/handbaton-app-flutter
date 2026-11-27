@@ -13,12 +13,33 @@ abstract interface class CloudService {
   Future<Map<String, dynamic>> call(String function, Map<String, dynamic> body);
 }
 
-class AppAmbitCloudService implements CloudService {
-  AppAmbitCloudService();
+/// One Cloud Code request (the SDK in the app; a fake in tests).
+typedef CloudSend = Future<CloudCodeResponse> Function(String function, Map<String, dynamic> body, Duration timeout);
 
-  /// Writing a handoff waits for its pushes (~8–10 s each, the other platform through the relay), and
-  /// a list call can send the overdue alert. The functions allow 30 s; the phone waits a bit longer.
+class AppAmbitCloudService implements CloudService {
+  AppAmbitCloudService({CloudSend? send}) : _sdk = send ?? _viaSdk;
+
+  final CloudSend _sdk;
+
+  static Future<CloudCodeResponse> _viaSdk(String function, Map<String, dynamic> body, Duration timeout) =>
+      CloudCode.call(function, body: body, timeout: timeout).future;
+
+  /// Writing a handoff waits for its pushes (~8–10 s each, the other platform through the relay). The
+  /// functions allow 30 s; the phone waits a bit longer.
   static const _timeout = Duration(seconds: 40);
+
+  /// Everything else answers in about 1 s. AppAmbit sometimes hangs a call until its 15–30 s timeout when
+  /// another call is using the database at the same moment (cloud_functions/README.md); the same call sent
+  /// again right away goes through. So these give up at 10 s and are sent once more.
+  static const _quickTimeout = Duration(seconds: 10);
+
+  /// Calls that are safe to send twice: reads, and writes the cloud makes idempotent (Received and closing
+  /// an item answer the same the second time; joining updates the member). Creating a business is not
+  /// (it would make two), and writing a handoff waits for its pushes, so those two keep the long timeout.
+  static bool _repeatable(String function, Map<String, dynamic> body) =>
+      !((function == 'business' || function == 'handoff') && body['action'] == 'create');
+
+  static const _hangCodes = {CloudCodeErrorCode.timedOut, CloudCodeErrorCode.http};
 
   /// Cloud Code calls go out one at a time. Several at once never come back — parallel calls all
   /// hit the timeout on a real device (seen in Foodmorrow, 2026-11-24).
@@ -45,11 +66,17 @@ class AppAmbitCloudService implements CloudService {
   static bool _noTokenYet(CloudCodeError e) => e.message.contains('Consumer token unavailable');
 
   Future<CloudCodeResponse> _send(String function, Map<String, dynamic> body) async {
+    final repeatable = _repeatable(function, body);
+    var sentAgain = false;
     for (var attempt = 1; ; attempt++) {
       try {
-        return await CloudCode.call(function, body: body, timeout: _timeout).future;
+        return await _sdk(function, body, repeatable ? _quickTimeout : _timeout);
       } on CloudCodeError catch (e) {
-        if (!_noTokenYet(e) || attempt == 4) rethrow;
+        if (repeatable && !sentAgain && _hangCodes.contains(e.code)) {
+          sentAgain = true;
+          continue;
+        }
+        if (!_noTokenYet(e) || attempt >= 4) rethrow;
         await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
       }
     }

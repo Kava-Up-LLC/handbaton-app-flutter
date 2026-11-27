@@ -57,7 +57,18 @@ counts as failed instead of holding the phone's request.
   A second Received from the same phone answers `ok`.
 - **The Schedule trigger did not fire** in 25 minutes (`check_overdue` only showed manual runs). The overdue alert
   still went out from the lazy check inside `handoff` `list`. It reached the manager on Android through the relay.
-- **AppAmbit sometimes stalls for 15–30 s.** This happened on the first call after a deploy or a few idle minutes,
-  and also in bursts that hit other projects' databases (PorchtillDb) at the same time. The invocation stays
-  "running" in the dashboard and the phone gets HTTP 500. The app shows "No connection" with Retry. Its next
-  reload tries again, and reloads never stack.
+- **Two database calls at the same time make AppAmbit stall.** The function waits until its timeout (15–30 s),
+  the phone gets HTTP 500, and the dashboard leaves the invocation "running". This was measured with direct HTTP
+  calls, with the apps closed and no SDK involved:
+
+  | Test | Calls | Stalled | Median |
+  |---|---|---|---|
+  | `handoff list`, one at a time | 40 | 0 | 0.9 s |
+  | `handoff list`, iOS app + Android app at the same time, every 5 s | 60 | 26 | 3.2 s |
+  | `handoff list`, 2 at a time on the iOS app | 30 | 6 | 2.2 s |
+  | `business peek` (one SELECT), 2 at a time | 30 | 8 | 1.5 s |
+  | `business peek`, one at a time | 15 | 0 | 1.1 s |
+  | 2 at a time, no database (answers BAD_INPUT before any query) | 30 | 0 | 0.7 s |
+
+  This is on AppAmbit's side. The app copes: it shows "No connection" with Retry, its next reload tries again,
+  reloads never stack, and a repeated Send or Received is safe.

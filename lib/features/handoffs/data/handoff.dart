@@ -88,6 +88,7 @@ class Handoff {
     this.receivedByMe = false,
     this.receivedAt,
     this.items = const [],
+    this.sentTo,
   });
 
   factory Handoff.fromJson(Map<String, dynamic> j) => Handoff(
@@ -112,9 +113,13 @@ class Handoff {
     items: [
       for (final i in (j['items'] as List?) ?? const []) PendingItem.fromJson(Map<String, dynamic>.from(i as Map)),
     ],
+    sentTo: (j['sent_to'] as num?)?.toInt(),
   );
 
   final String id;
+
+  /// Only on a handoff I just sent: how many other people are in the business ("Sent to 4 people").
+  final int? sentTo;
   final Shift from;
   final Shift to;
   final String note;

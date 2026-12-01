@@ -163,6 +163,7 @@ test('new handoff: everyone else gets the push on iPhone AND Android (relay); th
   const h = await write(ANA, bid, { incident: true, items: ['Call the freezer tech back', 'Milk delivery: check the count'] });
   assert.equal(h.ok, true);
   assert.deepEqual({ notified: h.notified, failed: h.failed }, { notified: 3, failed: 0 });
+  assert.equal(h.sent_to, 3); // Marta, Luis, Paula
   assert.equal(h.handoff.status, 'waiting');
   assert.equal(h.handoff.by_me, true);
   assert.equal(h.handoff.incident, true);
@@ -201,6 +202,7 @@ test('sending again with the same handoff_id (the phone timed out) saves it once
   assert.equal(again.ok, true);
   assert.equal(again.handoff.id, id);
   assert.deepEqual({ notified: again.notified, failed: again.failed }, { notified: 0, failed: 0 });
+  assert.equal(again.sent_to, 3);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM handoffs').get().n, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM pending_items').get().n, 1);
   assert.equal(ios.pushes.length + android.pushes.length, 3);

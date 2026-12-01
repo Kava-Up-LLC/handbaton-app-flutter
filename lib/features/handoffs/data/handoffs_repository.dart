@@ -55,7 +55,7 @@ class HandoffsRepository {
       'incident': d.incident,
       'items': d.cleanItems,
     });
-    return Handoff.fromJson(Map<String, dynamic>.from(r['handoff'] as Map));
+    return Handoff.fromJson({...Map<String, dynamic>.from(r['handoff'] as Map), 'sent_to': r['sent_to']});
   }
 
   /// Received, once. Throws `AppFailure` (alreadyReceived carries `received_by_name`, ownHandoff).

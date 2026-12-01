@@ -95,7 +95,8 @@ class _HomeShellState extends State<HomeShell> {
     if (sent == null || !mounted) return;
     _tab.value = AppTab.handoffs;
     _revision.value++;
-    final n = widget.services.session.othersCount;
+    // The cloud counts who is in the business now; the header's list can be 30 s old.
+    final n = sent.sentTo ?? widget.services.session.othersCount;
     showDarkSnackbar(
       context,
       bold: 'Sent to $n ${n == 1 ? 'person' : 'people'}.',

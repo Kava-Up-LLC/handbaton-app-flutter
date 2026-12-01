@@ -118,7 +118,9 @@ class FakeCloud implements CloudService {
         switch (body['action']) {
           case 'create':
             final saved = handoffs.where((h) => h['id'] == body['handoff_id']).firstOrNull;
-            if (saved != null) return {'ok': true, 'handoff': _withItems(saved), 'notified': 0, 'failed': 0};
+            if (saved != null) {
+              return {'ok': true, 'handoff': _withItems(saved), 'notified': 0, 'failed': 0, 'sent_to': members.length};
+            }
             final h = addHandoff(
               id: body['handoff_id'] as String?,
               byMe: true,
@@ -130,7 +132,13 @@ class FakeCloud implements CloudService {
               pending: List<String>.from(body['items'] as List),
             );
             if (timeOutAfterSave) throw const AppFailure(FailureKind.noConnection);
-            return {'ok': true, 'handoff': _withItems(h), 'notified': members.length, 'failed': 0};
+            return {
+              'ok': true,
+              'handoff': _withItems(h),
+              'notified': members.length,
+              'failed': 0,
+              'sent_to': members.length,
+            };
           case 'list':
             final notReceived = body['filter'] == 'not_received';
             final list = [

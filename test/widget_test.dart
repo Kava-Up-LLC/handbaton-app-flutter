@@ -157,6 +157,19 @@ void main() {
     expect(analytics.events.map((e) => e.$1), contains(Events.handoffSent));
   });
 
+  testWidgets('"Sent to" counts who is in the business now, not the list loaded earlier', (tester) async {
+    final cloud = FakeCloud()..members.clear(); // only me when the app loads
+    await pumpApp(tester, cloud);
+    cloud.members.add({'name': 'Marta', 'role': 'manager'}); // Marta joins after that
+    await tester.tap(find.byKey(const Key('tab_write_handoff')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('note_field')), 'Freezer 2 alarm went off at 3:10.');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send handoff'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sent to 1 person.'), findsOneWidget);
+  });
+
   testWidgets('Incident: tapping the row text turns it on, like tapping the switch', (tester) async {
     await pumpApp(tester, FakeCloud());
     await tester.tap(find.byKey(const Key('tab_write_handoff')));

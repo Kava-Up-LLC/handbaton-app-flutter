@@ -288,6 +288,13 @@ const alertDue = async (ctx, due) => {
 
 const MAX_ITEMS = 10;
 
+// "Sent to 4 people": everyone in the business but the author, counted now (the phone's list can be old).
+const othersIn = async (ctx, b) => {
+  const [r] = await q(ctx, 'SELECT COUNT(*) AS n FROM members WHERE business_id = ? AND device_id <> ?',
+    [b.business_id, b.device_id]);
+  return Number(r?.n ?? 0);
+};
+
 const create = async (ctx, b, me) => {
   const note = text(b.note, 1, 500);
   const from = b.from_shift;
@@ -307,7 +314,7 @@ const create = async (ctx, b, me) => {
   if (inserted.length === 0) {
     const saved = await readHandoff(ctx, b.business_id, id);
     if (!saved || saved.author_device !== b.device_id) return fail('BAD_INPUT');
-    return { ok: true, handoff: handoffJson(saved, b.device_id), notified: 0, failed: 0 };
+    return { ok: true, handoff: handoffJson(saved, b.device_id), notified: 0, failed: 0, sent_to: await othersIn(ctx, b) };
   }
   for (let i = 0; i < clean.length; i++) {
     await run(ctx,
@@ -317,7 +324,7 @@ const create = async (ctx, b, me) => {
   }
   const h = await readHandoff(ctx, b.business_id, id);
   const { notified, failed } = await fanOut(ctx, 'new_handoff', h);
-  return { ok: true, handoff: handoffJson(h, b.device_id), notified, failed };
+  return { ok: true, handoff: handoffJson(h, b.device_id), notified, failed, sent_to: await othersIn(ctx, b) };
 };
 
 // Every phone calls this every 5 s, so all its reads go in ONE batch: membership, the lazy overdue check

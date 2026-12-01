@@ -105,7 +105,7 @@ APPAMBIT_IOS_APP_KEY=<your iOS app key>
 APPAMBIT_ANDROID_APP_KEY=<your Android app key>
 ```
 
-Branches: `main` = the Flutter scaffold, untouched · `dev` = all the work.
+Branches: `main` = the Flutter scaffold, untouched · `develop` = all the work.
 
 ### Push credentials (by hand, once)
 

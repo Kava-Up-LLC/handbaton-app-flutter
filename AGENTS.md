@@ -40,7 +40,7 @@ Build only what the spec describes. If something is missing or unclear, ask — 
 9. **Never print, paste, log or commit** App Keys, `.env`, `google-services.json`, the Firebase service account, the
    APNs `.p8` or `RELAY_SECRET`. `.env` is already filled; read it only through `flutter_dotenv` (or, to set Cloud Code
    secrets with the MCP, read the value without echoing it).
-10. Work on branch **`dev`**. Never commit to `main`. Commit at the end of each part of the prompt, clear messages.
+10. Work on branch **`develop`**. Never commit to `main`. Commit at the end of each part of the prompt, clear messages.
     `docs/` is local only (git-ignored) — never force-add it.
 11. In UI copy, comments for the video and summaries, don't say "server" — say "AppAmbit" or "the cloud".
 12. Design: match `DESIGN.md` and `design/screens/`. Tokens live in `lib/core/theme/`, never hard-coded in views.

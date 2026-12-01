@@ -87,5 +87,5 @@ sees every handoff as Received / Not received, and gets a notification if nobody
   the other way, confirmed with Received, shows the name and time on both phones. Trigger the test
   crash on each phone and check it shows up in Diagnostics.
 
-End with a table "What the agent did": AppAmbit | Handbaton app, with counts. Commit on dev.
+End with a table "What the agent did": AppAmbit | Handbaton app, with counts. Commit on develop.
 ```

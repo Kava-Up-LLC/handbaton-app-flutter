@@ -19,7 +19,7 @@ Six AppAmbit Cloud Code functions behind the app. They are deployed **the same w
 - `node cloud_functions/make.mjs` writes the six deployable files (`business.mjs` …). Cloud Code takes one
   file per function, so **edit `_shared.mjs` or `parts/`, never the generated files**.
 - `schema.sql` is the HandbatonDb schema. It is safe to run again (`IF NOT EXISTS`).
-- `node --test cloud_functions/handbaton.test.mjs` runs 23 tests. They use an in-memory SQLite with the same schema
+- `node --test cloud_functions/handbaton.test.mjs` runs 24 tests. They use an in-memory SQLite with the same schema
   and two fake AppAmbit apps that share it. The relay is a fake `fetch` that runs the other app's `notify`.
 
 ## Set up
